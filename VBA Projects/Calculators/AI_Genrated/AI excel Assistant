@@ -1,0 +1,375 @@
+Option Explicit
+
+' ============================================================
+' AI EXCEL ASSISTANT - FULL ENHANCED VERSION
+' ============================================================
+'
+' FEATURES:
+'  Multiple cell updates
+'  Dropdown support
+'  Numeric amount updates
+'  Lakhs/Crores support
+'  AI impact analysis
+'  Excel-only knowledge
+'  Safe JSON handling
+'
+' ============================================================
+' REQUIRED:
+'
+' 1. Import JsonConverter.bas
+'    https://github.com/VBA-tools/VBA-JSON
+'
+' 2. VBA REFERENCES:
+'    Tools -> References
+'
+'    ENABLE:
+'     Microsoft Scripting Runtime
+'     Microsoft XML, v6.0
+'
+' ============================================================
+
+Sub AI_Excel_Assistant()
+
+    On Error GoTo ErrorHandler
+
+    ' ============================================================
+    ' API CONFIG
+    ' ============================================================
+
+    Dim APIKEY As String
+    Dim ENDPOINT As String
+    Dim MODEL As String
+
+    APIKEY = Sheets("Sheet2").Range("B1").Value
+
+    ENDPOINT = Sheets("Sheet2").Range("B2").Value
+
+    MODEL = Sheets("Sheet2").Range("B3").Value
+
+    ' ============================================================
+    ' USER INPUT
+    ' ============================================================
+
+    Dim USERPROMPT As String
+
+    USERPROMPT = InputBox( _
+    "Ask AI Excel Assistant", _
+    "AI Excel Assistant")
+
+    If USERPROMPT = "" Then Exit Sub
+
+    USERPROMPT = EscapeJSON(USERPROMPT)
+
+    ' ============================================================
+    ' EXCEL KNOWLEDGE
+    ' ============================================================
+
+    Dim DROPDOWNINFO As String
+
+    DROPDOWNINFO = _
+    "B2 = Capital Type (Fixed Capital, Working Capital)" & vbCrLf & _
+    "B4 = Interest Rate (5%,10%,15%)" & vbCrLf & _
+    "B6 = Tenure (12,24,36)" & vbCrLf & _
+    "B8 = Loan Amount (Numeric Amount)"
+
+    ' ============================================================
+    ' CURRENT VALUES
+    ' ============================================================
+
+    Dim CURRENTDATA As String
+
+    CURRENTDATA = _
+    "Current B2 Value: " & Range("B2").Value & vbCrLf & _
+    "Current B4 Value: " & Range("B4").Value & vbCrLf & _
+    "Current B6 Value: " & Range("B6").Value & vbCrLf & _
+    "Current B8 Value: " & Range("B8").Value
+
+    ' ============================================================
+    ' STORE OLD RESULTS
+    ' ============================================================
+
+    Dim OLD_EMI As Variant
+    Dim OLD_PROFIT As Variant
+    Dim OLD_INTEREST As Variant
+
+    OLD_EMI = Range("D10").Value
+    OLD_PROFIT = Range("D12").Value
+    OLD_INTEREST = Range("D14").Value
+
+    ' ============================================================
+    ' SYSTEM PROMPT
+    ' ============================================================
+
+    Dim SYSTEMPROMPT As String
+    
+    SYSTEMPROMPT = _
+    "You are an Excel Financial AI Assistant. " & _
+    "You specialize ONLY in finance, loans, EMI, profitability, working capital, fixed capital, interest rates, business calculations, and Excel financial analysis. " & _
+    "You may explain finance-related concepts professionally. " & _
+    "You may answer questions related to business and financial terms used in this Excel system. " & _
+    "You must NEVER answer unrelated topics like animals, movies, politics, sports, science, geography, or general knowledge. " & _
+    "If the question is outside finance/business/Excel topics, respond ONLY with: " & _
+    "'This topic is outside the scope of this financial assistant.'" & _
+    "You can also modify Excel cells when user requests calculation changes. " & _
+    "Return ONLY valid JSON for Excel changes." & _
+    "JSON FORMAT: " & _
+    "{""changes"":[{""cell"":""B2"",""value"":""Fixed Capital""}]}" & _
+        "{""cell"":""B8"",""value"":1500000}]}"
+
+    ' ============================================================
+    ' FINAL PROMPT
+    ' ============================================================
+
+    Dim FINALPROMPT As String
+
+    FINALPROMPT = _
+    SYSTEMPROMPT & vbCrLf & vbCrLf & _
+    "Excel Inputs:" & vbCrLf & _
+    DROPDOWNINFO & vbCrLf & vbCrLf & _
+    "Current Excel Values:" & vbCrLf & _
+    CURRENTDATA & vbCrLf & vbCrLf & _
+    "User Request:" & USERPROMPT
+
+    FINALPROMPT = EscapeJSON(FINALPROMPT)
+
+    ' ============================================================
+    ' JSON BODY
+    ' ============================================================
+
+    Dim JSONBODY As String
+
+    JSONBODY = _
+    "{""model"":""" & MODEL & """," & _
+    """messages"":[{" & _
+    """role"":""user""," & _
+    """content"":""" & FINALPROMPT & """" & _
+    "}]," & _
+    """temperature"":0.1}"
+
+    ' ============================================================
+    ' FIRST API CALL
+    ' ============================================================
+
+    Dim HTTP As MSXML2.XMLHTTP60
+    Set HTTP = New MSXML2.XMLHTTP60
+    With HTTP
+        .Open "POST", ENDPOINT, False
+        .setRequestHeader "Content-Type", "application/json"
+        .setRequestHeader "Authorization", "Bearer " & APIKEY
+        .setRequestHeader "HTTP-Referer", "https://localhost"
+        .setRequestHeader "X-Title", "Excel AI Assistant"
+        .send JSONBODY
+    End With
+
+    If HTTP.Status <> 200 Then
+
+        MsgBox _
+        "API Error: " & HTTP.Status & vbCrLf & _
+        HTTP.responseText, _
+        vbCritical
+
+        Exit Sub
+
+    End If
+
+    ' ============================================================
+    ' PARSE RESPONSE
+    ' ============================================================
+
+    Dim RESPONSE As String
+
+    RESPONSE = HTTP.responseText
+
+    Dim JSON As Object
+
+    Set JSON = JsonConverter.ParseJson(RESPONSE)
+
+    Dim AIRESPONSE As String
+
+    AIRESPONSE = JSON("choices")(1)("message")("content")
+
+    AIRESPONSE = Replace(AIRESPONSE, "```json", "")
+    AIRESPONSE = Replace(AIRESPONSE, "```", "")
+    AIRESPONSE = Trim(AIRESPONSE)
+
+    ' ============================================================
+' DETECT RESPONSE TYPE
+' ============================================================
+
+If Left(Trim(AIRESPONSE), 1) = "{" Then
+
+    ' ========================================================
+    ' JSON RESPONSE ? UPDATE EXCEL
+    ' ========================================================
+
+    Dim ACTIONJSON As Object
+
+    Set ACTIONJSON = JsonConverter.ParseJson(AIRESPONSE)
+
+    Dim change As Variant
+
+    For Each change In ACTIONJSON("changes")
+
+        Dim TARGETCELL As String
+        Dim NEWVALUE As Variant
+
+        TARGETCELL = change("cell")
+
+        NEWVALUE = change("value")
+
+        If IsNumeric(Replace(CStr(NEWVALUE), ",", "")) Then
+
+            Range(TARGETCELL).Value = _
+            CDbl(Replace(CStr(NEWVALUE), ",", ""))
+
+        Else
+
+            Range(TARGETCELL).Value = CStr(NEWVALUE)
+
+        End If
+
+    Next change
+
+    Application.Calculate
+
+Else
+
+    ' ========================================================
+    ' NORMAL TEXT RESPONSE ? SHOW EXPLANATION
+    ' ========================================================
+
+    MsgBox AIRESPONSE, vbInformation, "Financial Assistant"
+
+    Exit Sub
+
+End If
+    ' ============================================================
+    ' NEW RESULTS
+    ' ============================================================
+
+    Dim NEW_EMI As Variant
+    Dim NEW_PROFIT As Variant
+    Dim NEW_INTEREST As Variant
+
+    NEW_EMI = Range("D10").Value
+    NEW_PROFIT = Range("D12").Value
+    NEW_INTEREST = Range("D14").Value
+
+    ' ============================================================
+    ' CREATE ANALYSIS PROMPT
+    ' ============================================================
+
+    Dim ANALYSISPROMPT As String
+
+    ANALYSISPROMPT = _
+    "You are a financial analysis assistant." & vbCrLf & _
+    "Analyze ONLY based on Excel results." & vbCrLf & _
+    "Do not use outside knowledge." & vbCrLf & vbCrLf & _
+    "OLD EMI: " & SafeValue(OLD_EMI) & vbCrLf & _
+    "NEW EMI: " & SafeValue(NEW_EMI) & vbCrLf & vbCrLf & _
+    "OLD PROFIT: " & SafeValue(OLD_PROFIT) & vbCrLf & _
+    "NEW PROFIT: " & SafeValue(NEW_PROFIT) & vbCrLf & vbCrLf & _
+    "OLD INTEREST: " & SafeValue(OLD_INTEREST) & vbCrLf & _
+    "NEW INTEREST: " & SafeValue(NEW_INTEREST) & vbCrLf & vbCrLf & _
+    "Provide detailed professional business impact analysis."
+
+    ANALYSISPROMPT = EscapeJSON(ANALYSISPROMPT)
+
+    ' ============================================================
+    ' ANALYSIS JSON BODY
+    ' ============================================================
+
+    Dim ANALYSISBODY As String
+
+    ANALYSISBODY = _
+    "{""model"":""" & MODEL & """," & _
+    """messages"":[{" & _
+    """role"":""user""," & _
+    """content"":""" & ANALYSISPROMPT & """" & _
+    "}]," & _
+    """temperature"":0.3}"
+
+    ' ============================================================
+    ' SECOND API CALL
+    ' ============================================================
+
+    Dim HTTP2 As MSXML2.XMLHTTP60
+
+    Set HTTP2 = New MSXML2.XMLHTTP60
+
+    With HTTP2
+        .Open "POST", ENDPOINT, False
+        .setRequestHeader "Content-Type", "application/json"
+        .setRequestHeader "Authorization", "Bearer " & APIKEY
+        .setRequestHeader "HTTP-Referer", "https://localhost"
+        .setRequestHeader "X-Title", "Excel AI Analysis"
+        .send ANALYSISBODY
+    End With
+
+    If HTTP2.Status <> 200 Then
+        MsgBox _
+        "Analysis API Error: " & HTTP2.Status & vbCrLf & _
+        HTTP2.responseText, _
+        vbCritical
+        Exit Sub
+    End If
+
+    ' ============================================================
+    ' PARSE ANALYSIS RESPONSE
+    ' ============================================================
+    Dim RESPONSE2 As String
+    RESPONSE2 = HTTP2.responseText
+    Dim JSON2 As Object
+    Set JSON2 = JsonConverter.ParseJson(RESPONSE2)
+    Dim ANALYSIS As String
+    ANALYSIS = JSON2("choices")(1)("message")("content")
+
+    ' ============================================================
+    ' OUTPUT ANALYSIS
+    ' ============================================================
+    Range("F2").Value = ANALYSIS
+    MsgBox _
+    "Excel updated successfully!" & vbCrLf & vbCrLf & _
+    "Detailed AI Analysis written in Cell F2", _
+    vbInformation
+    Exit Sub
+
+' ============================================================
+' ERROR HANDLER
+' ============================================================
+
+ErrorHandler:
+    MsgBox _
+    "Error: " & Err.Description, _
+    vbCritical
+End Sub
+
+' ============================================================
+' SAFE VALUE FUNCTION
+' ============================================================
+
+Function SafeValue(val As Variant) As String
+    If IsError(val) Then
+        SafeValue = "Error"
+    ElseIf IsNull(val) Then
+        SafeValue = "Null"
+    ElseIf IsEmpty(val) Then
+        SafeValue = "Empty"
+    Else
+        SafeValue = CStr(val)
+    End If
+End Function
+
+' ============================================================
+' ESCAPE JSON FUNCTION
+' ============================================================
+
+Function EscapeJSON(txt As String) As String
+    txt = Replace(txt, "\", "\\")
+    txt = Replace(txt, """", "\""")
+    txt = Replace(txt, vbCrLf, "\n")
+    txt = Replace(txt, vbCr, "\n")
+    txt = Replace(txt, vbLf, "\n")
+    EscapeJSON = txt
+End Function
+
